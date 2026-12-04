@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1d4ed8">
+  <title>Ekalab Penawaran &amp; RAB</title>
+  <link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/inter-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css?v=2.0.0">
+  <script>try { if (localStorage.getItem('ek_theme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}</script>
+  <script src="js/config.js?v=2.0.0" defer></script>
+  <script src="js/logika-hitung.js?v=2.0.0" defer></script>
+  <script src="js/app.js?v=2.0.0" defer></script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans antialiased">
+  <div id="topbar-loader" class="hidden"></div>
+
+  <!-- ================= LOGIN ================= -->
+  <section id="screen-login" class="min-h-screen flex items-center justify-center p-4 login-bg">
+    <div class="w-full max-w-sm p-7 rounded-3xl shadow-2xl bg-white dark:bg-slate-900">
+      <div class="flex flex-col items-center mb-6">
+        <div id="login-logo" class="h-14 flex items-center gap-2"><span class="brand-mark"><svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7.5 15h9"/></svg></span><span class="text-2xl font-extrabold text-slate-900 dark:text-white">Ekalab<span class="text-blue-600">RAB</span></span></div>
+        <h1 class="mt-2 text-lg font-semibold">Penawaran Harga &amp; RAB</h1>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Gunakan akun yang sama dengan CRM</p>
+      </div>
+      <div id="login-sso-msg" class="hidden mb-4 text-sm text-center"></div>
+      <form id="login-form" class="space-y-3" autocomplete="on">
+        <div><label class="lbl" for="login-email">Email</label><input id="login-email" type="email" required class="inp" placeholder="nama@ekalab.co.id" autocomplete="username"></div>
+        <div><label class="lbl" for="login-pass">Password</label><input id="login-pass" type="password" required class="inp" placeholder="••••••••" autocomplete="current-password"></div>
+        <button class="btn-primary w-full py-2.5 inline-flex items-center justify-center gap-2" type="submit">Masuk</button>
+      </form>
+      <p class="text-[11px] text-center mt-5 text-slate-500">v2.0.0 · PT Eka Akurasi Envitama</p>
+    </div>
+  </section>
+
+  <!-- ================= APP ================= -->
+  <div id="screen-app" class="hidden min-h-screen">
+    <aside id="sidebar" class="sidebar fixed inset-y-0 left-0 z-40 flex flex-col">
+      <div class="flex items-center gap-2.5 px-5 h-[72px] border-b border-slate-100 dark:border-slate-800">
+        <div id="side-logo" class="logo-box"><span class="brand-mark"><svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7.5 15h9"/></svg></span></div>
+        <div class="side-text leading-tight text-[19px] font-extrabold text-slate-900 dark:text-white tracking-tight">Ekalab<span class="text-blue-600">RAB</span></div>
+        <button id="btn-collapse" class="ml-auto p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hidden lg:block side-text" title="Ciutkan menu"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg></button>
+      </div>
+      <nav id="side-nav" class="flex-1 overflow-y-auto py-4 px-3"></nav>
+      <div class="border-t border-slate-100 dark:border-slate-800 p-3">
+        <a id="btn-back-crm" href="#" target="_blank" rel="noopener" class="nav-item hidden"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span class="side-text">Kembali ke CRM</span></a>
+        <div class="flex items-center gap-3 px-2 py-2">
+          <div id="me-ava" class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-200 flex items-center justify-center font-bold shrink-0">?</div>
+          <div class="side-text min-w-0 leading-tight"><div id="me-name" class="font-semibold text-sm truncate"></div><div id="me-role" class="text-[11px] text-slate-500 truncate"></div></div>
+        </div>
+        <div class="flex items-center gap-1 px-1">
+          <button id="btn-theme" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500" title="Mode gelap">🌙</button>
+          <button id="btn-logout" class="side-text flex items-center gap-2 text-red-600 font-semibold text-sm px-3 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Logout</button>
+        </div>
+      </div>
+    </aside>
+    <div id="side-backdrop" class="fixed inset-0 bg-slate-900/40 z-30 hidden lg:hidden"></div>
+
+    <div id="main-wrap" class="main-wrap">
+      <header class="sticky top-0 z-20 h-[72px] flex items-center gap-3 px-4 sm:px-8 topbar">
+        <button id="btn-menu" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 lg:hidden" title="Menu"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+        <h2 id="page-title" class="font-bold text-lg sm:text-[22px] text-slate-800 dark:text-slate-100 truncate">Dashboard</h2>
+        <div class="ml-auto flex items-center gap-2">
+          <button id="top-new" class="btn-green hidden">＋ <span class="hidden sm:inline">Buat Penawaran</span></button>
+        </div>
+      </header>
+
+      <main class="px-3 py-4 sm:px-8 sm:py-7 pb-28">
+        <section id="view-dashboard" class="view"></section>
+        <section id="view-editor" class="view hidden"></section>
+        <section id="view-riwayat" class="view hidden"></section>
+        <section id="view-approval" class="view hidden"></section>
+        <section id="view-master" class="view hidden"></section>
+        <section id="view-laporan" class="view hidden"></section>
+        <section id="view-admin" class="view hidden"></section>
+      </main>
+    </div>
+    <button id="btn-top" class="fixed bottom-5 right-5 z-30 hidden w-12 h-12 rounded-full bg-white dark:bg-slate-800 shadow-lg border border-slate-200 dark:border-slate-700 text-slate-600">↑</button>
+  </div>
+
+  <!-- ================= MODAL & TOAST ================= -->
+  <div id="modal-root"></div>
+  <div id="toast-root" class="fixed top-4 right-4 z-[100] space-y-2 w-[min(92vw,380px)]"></div>
+</body>
+</html>
