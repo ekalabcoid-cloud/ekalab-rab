@@ -368,6 +368,7 @@ async function reloadMaster() { S.master = await call('master.bundle', {}, { sil
 const IKON = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2c-.5-.8-1.5-1.3-2.8-1.3-1.7 0-2.8.8-2.8 2s1 1.7 2.8 2.1 2.8.9 2.8 2.1-1.1 2-2.8 2c-1.3 0-2.4-.5-2.9-1.4M12 6.5v1.4M12 16.1v1.4"/>',
   file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   check: '<path d="M9 12l2 2 4-4"/><rect x="3" y="3" width="18" height="18" rx="4"/>',
   db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
@@ -382,6 +383,7 @@ const MENU = [
   { id: 'editor', ico: 'plus', label: 'Buat Penawaran', grup: 'MENU UTAMA', show: () => S.perms.canQuote },
   { id: 'riwayat', ico: 'file', label: 'Riwayat Penawaran', grup: 'MENU UTAMA', show: () => true },
   { id: 'approval', ico: 'check', label: 'Antrean Approval', grup: 'MENU UTAMA', show: () => true, badge: () => S.pending },
+  { id: 'biaya', ico: 'coin', label: 'Isi Biaya (HPP)', grup: 'DATA & LAPORAN', show: () => S.perms.seeHpp },
   { id: 'master', ico: 'db', label: 'Master Data', grup: 'DATA & LAPORAN', show: () => true },
   { id: 'laporan', ico: 'chart', label: 'Laporan', grup: 'DATA & LAPORAN', show: () => true },
   { id: 'admin', ico: 'gear', label: 'Superadmin', grup: 'DATA & LAPORAN', show: () => S.perms.superadmin }
@@ -405,7 +407,7 @@ function buildNav() {
   $$('#side-nav [data-nav]').forEach((a) => (a.onclick = (e) => { e.preventDefault(); if (a.dataset.nav === 'editor') openEditor(null); else nav(a.dataset.nav); closeSide(); }));
 }
 function markNav() { $$('#side-nav [data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === S.view)); }
-const RENDER = () => ({ dashboard: renderDashboard, riwayat: renderRiwayat, approval: renderApproval, master: renderMaster, laporan: renderLaporan, admin: renderAdmin, editor: () => { if (!S.q) openEditor(null); } });
+const RENDER = () => ({ dashboard: renderDashboard, riwayat: renderRiwayat, approval: renderApproval, master: renderMaster, biaya: () => renderBiaya(), laporan: renderLaporan, admin: renderAdmin, editor: () => { if (!S.q) openEditor(null); } });
 function nav(view) {
   if (!MENU.some((m) => m.id === view && m.show())) view = 'dashboard';
   const ganti = S.view !== view;
@@ -1481,6 +1483,189 @@ async function renderAdmin() {
 
 /* ---------- mulai ---------- */
 window.addEventListener('beforeunload', (e) => { if (S.dirty && S.view === 'editor') { e.preventDefault(); e.returnValue = ''; } });
+/* =========================================================================
+ * ISI BIAYA CEPAT — parameter, paket jasa, komponen biaya sudah terdaftar
+ * (dari impor Master LHU); pengguna cukup mengetik angka biayanya.
+ *  - Filter "Belum diisi", cari, filter matriks LHU
+ *  - Enter / ↓ pindah ke baris berikutnya, ↑ ke atas
+ *  - Tempel (Ctrl+V) satu kolom dari Excel → terisi ke bawah otomatis
+ *  - Unduh template Excel (daftar sudah lengkap) → isi kolom biaya → unggah
+ *  - Simpan hanya mengirim kolom biaya yang berubah (1 panggilan)
+ * ======================================================================= */
+const BIAYA_TAB = {
+  M_Parameter: { label: 'Parameter uji', key: 'ID_Parameter', nama: 'Nama_Parameter', info: ['Satuan', 'Metode_Analisis', 'Pelaksana'], kolom: [['HPP', 'HPP (biaya)', () => S.perms.masterTeknis], ['Harga_Standar', 'Harga jual standar', () => S.perms.masterHarga]] },
+  M_Paket_Jasa: { label: 'Paket jasa', key: 'ID_Paket', nama: 'Nama_Paket', info: ['Kategori_CRM', 'Satuan'], kolom: [['HPP', 'HPP (biaya)', () => S.perms.masterTeknis || /MANAGER_SALES|DIREKTUR/.test((S.user.roles || []).join(','))], ['Harga_Standar', 'Harga jual standar', () => S.perms.masterHarga]] },
+  M_Komponen_Biaya: { label: 'Komponen biaya (operasional)', key: 'Kode', nama: 'Nama', info: ['Kelompok', 'Satuan_1', 'Tipe'], kolom: [['Tarif_HPP', 'Tarif biaya', (d) => d.canEdit], ['Harga_Jual_Standar', 'Harga jual standar', (d) => d.canEdit]] }
+};
+S.by = { table: 'M_Parameter', f: { kosong: true, q: '', mat: '' }, ubah: {}, data: null };
+VIEW_MUAT.biaya = () => [['master.table', { table: S.by.table }]];
+
+/** Matriks LHU tempat sebuah parameter dipakai (dari tautan regulasi-parameter). */
+function matriksParameter() {
+  if (S.idx._matPar) return S.idx._matPar;
+  const m = {};
+  Object.keys(S.idx.rp).forEach((idReg) => {
+    const reg = S.idx.reg[idReg]; if (!reg) return;
+    S.idx.rp[idReg].forEach((x) => { (m[x.id] = m[x.id] || new Set()).add(reg.Kode_Matriks); });
+  });
+  Object.keys(m).forEach((k) => (m[k] = [...m[k]].filter(Boolean).sort()));
+  return (S.idx._matPar = m);
+}
+function kolomBiaya() { const t = BIAYA_TAB[S.by.table]; return t.kolom.filter(([, , boleh]) => boleh(S.by.data || {})); }
+function nilaiBiaya(r, c) { const u = S.by.ubah[r[BIAYA_TAB[S.by.table].key]]; return u && c in u ? u[c] : r[c]; }
+function barisBiaya() {
+  const t = BIAYA_TAB[S.by.table], f = S.by.f, q = f.q.toLowerCase(), kol = t.kolom.map((k) => k[0]), mp = S.by.table === 'M_Parameter' ? matriksParameter() : null;
+  return (S.by.data ? S.by.data.rows : []).filter((r) => {
+    if (r.Aktif === 'N') return false;
+    if (f.kosong && kol.every((c) => Number(nilaiBiaya(r, c)) > 0) && !S.by.ubah[r[t.key]]) return false;
+    if (f.mat && !(mp[r[t.key]] || []).includes(f.mat)) return false;
+    if (q && !(String(r[t.nama]) + ' ' + t.info.map((i) => r[i]).join(' ') + ' ' + r[t.key]).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+async function renderBiaya(tabel) {
+  if (tabel && tabel !== S.by.table) { if (Object.keys(S.by.ubah).length && !(await confirmBox('Pindah tab', 'Ada perubahan yang belum disimpan. Buang perubahan?'))) return; S.by.table = tabel; S.by.ubah = {}; S.by.f.mat = ''; }
+  const el = $('#view-biaya');
+  el.innerHTML = `<div class="card p-4 mb-3 bg-gradient-to-r from-blue-50 to-emerald-50 dark:from-slate-900 dark:to-slate-900">
+      <div class="font-semibold">💰 Isi biaya cepat</div>
+      <div class="text-xs text-slate-600 dark:text-slate-400 mt-1">Daftar parameter sudah lengkap dari Master LHU. Anda cukup <b>mengetik angka biayanya</b>. Tekan <b>Enter</b> untuk turun ke baris berikutnya, atau <b>tempel satu kolom dari Excel</b> (Ctrl+V) dan angka akan terisi ke bawah otomatis.</div></div>
+    <div class="card p-3 mb-3 flex gap-2 overflow-x-auto">${Object.entries(BIAYA_TAB).map(([k, v]) => `<button class="pill ${S.by.table === k ? 'on' : ''}" data-bt="${k}">${v.label}</button>`).join('')}</div>
+    <div id="by-body"><div class="card p-4"><div class="skeleton h-40"></div></div></div>`;
+  $$('[data-bt]').forEach((b) => (b.onclick = () => renderBiaya(b.dataset.bt)));
+  try {
+    const d = await call('master.table', { table: S.by.table });
+    if (S.view !== 'biaya') return;
+    S.by.data = d;
+    gambarBiaya();
+  } catch (e) { fail(e); }
+}
+
+function gambarBiaya(fokus) {
+  const t = BIAYA_TAB[S.by.table], d = S.by.data, f = S.by.f, kol = kolomBiaya(), semua = d.rows.filter((r) => r.Aktif !== 'N');
+  const kolUtama = t.kolom[0][0], terisi = semua.filter((r) => Number(nilaiBiaya(r, kolUtama)) > 0).length;
+  const rows = barisBiaya(), tampil = rows.slice(0, 400), nUbah = Object.keys(S.by.ubah).length, mp = S.by.table === 'M_Parameter' ? matriksParameter() : null;
+  const persen = semua.length ? Math.round((terisi / semua.length) * 100) : 0;
+  $('#by-body').innerHTML = `<div class="card p-3 mb-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <input class="inp inp-sm !w-60" id="by-q" placeholder="Cari nama / satuan / metode..." value="${esc(f.q)}">
+        ${mp ? `<select class="inp inp-sm !w-44" id="by-mat"><option value="">Semua matriks</option>${S.master.matriks.map((m) => `<option value="${esc(m.Kode_Matriks)}" ${f.mat === m.Kode_Matriks ? 'selected' : ''}>${esc(m.Kode_Matriks)} · ${esc(m.Nama_Matriks)}</option>`).join('')}</select>` : ''}
+        <label class="text-xs inline-flex items-center gap-1.5 px-2"><input type="checkbox" id="by-kosong" ${f.kosong ? 'checked' : ''}> Hanya yang belum diisi</label>
+        <span class="flex-1"></span>
+        <button class="btn text-xs" id="by-tpl">⬇ Unduh template Excel</button>
+        ${kol.length ? '<label class="btn text-xs cursor-pointer">⬆ Unggah template terisi<input type="file" id="by-imp" accept=".xlsx,.xls,.csv" class="hidden"></label>' : ''}
+      </div>
+      <div class="mt-3 flex items-center gap-3"><div class="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-emerald-500 transition-all" style="width:${persen}%"></div></div>
+        <div class="text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap"><b>${terisi}</b> dari ${semua.length} sudah ada ${esc(t.kolom[0][1].split(' (')[0])} (${persen}%)</div></div>
+    </div>
+    ${!kol.length ? '<div class="text-xs text-amber-700 mb-2">Peran Anda hanya bisa melihat. Pengisian biaya oleh Manajer Teknis / peran master harga.</div>' : ''}
+    <div class="card p-1"><div class="tbl-wrap !max-h-[62vh]"><table class="tbl" id="by-tbl"><thead><tr><th class="w-10">#</th><th>Nama</th>${t.info.map((i) => `<th>${esc(i.replace(/_/g, ' '))}</th>`).join('')}${mp ? '<th>Matriks</th>' : ''}${t.kolom.map(([c, l]) => `<th class="num min-w-[150px]">${esc(l)}</th>`).join('')}</tr></thead><tbody>
+    ${tampil.length ? tampil.map((r, i) => { const id = r[t.key]; return `<tr data-id="${esc(id)}" class="${S.by.ubah[id] ? 'dirty' : ''}"><td class="text-slate-400">${i + 1}</td><td class="font-medium">${esc(r[t.nama])}<div class="text-[10px] text-slate-400">${esc(id)}</div></td>${t.info.map((c) => `<td class="text-xs">${esc(r[c])}</td>`).join('')}${mp ? `<td class="text-[10px]">${(mp[id] || []).map((m) => `<span class="tag text-slate-500 mr-0.5">${esc(m)}</span>`).join('')}</td>` : ''}
+      ${t.kolom.map(([c]) => { const v = nilaiBiaya(r, c), bisa = kol.some((k) => k[0] === c); return bisa ? `<td class="!py-1"><input class="grid-inp num by-inp ${Number(v) > 0 ? '' : 'bg-amber-50 dark:bg-amber-900/20'}" inputmode="numeric" data-c="${c}" data-r="${i}" value="${v !== '' && v != null && Number(v) !== 0 ? nf(v) : ''}" placeholder="0"></td>` : `<td class="num text-slate-500">${v ? nf(v) : '—'}</td>`; }).join('')}</tr>`; }).join('')
+      : `<tr><td colspan="9" class="text-center text-sm text-slate-500 py-10">${f.kosong ? '🎉 Semua sudah terisi. Hapus centang "Hanya yang belum diisi" untuk melihat semua.' : 'Tidak ada data.'}</td></tr>`}
+    </tbody></table></div>${rows.length > tampil.length ? `<div class="text-xs text-center text-slate-500 p-2">Menampilkan 400 dari ${rows.length}. Persempit dengan pencarian atau filter matriks.</div>` : ''}</div>
+    <div id="by-bar" class="${nUbah ? '' : 'hidden'} sticky bottom-3 mt-3 z-20"><div class="card p-3 flex items-center gap-3 shadow-lg border-emerald-200"><span class="text-sm"><b id="by-n">${nUbah}</b> biaya diubah, belum disimpan</span><span class="flex-1"></span><button class="btn text-xs" id="by-batal">Batal</button><button class="btn-green" id="by-save">💾 Simpan semua</button></div></div>`;
+
+  let tq; $('#by-q').oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { S.by.f.q = e.target.value; gambarBiaya('#by-q'); }, 250); };
+  if ($('#by-mat')) $('#by-mat').onchange = (e) => { S.by.f.mat = e.target.value; gambarBiaya(); };
+  $('#by-kosong').onchange = (e) => { S.by.f.kosong = e.target.checked; gambarBiaya(); };
+  $('#by-tpl').onclick = unduhTemplateBiaya;
+  if ($('#by-imp')) $('#by-imp').onchange = (e) => unggahTemplateBiaya(e.target.files[0]);
+  if ($('#by-save')) $('#by-save').onclick = simpanBiaya;
+  if ($('#by-batal')) $('#by-batal').onclick = () => { S.by.ubah = {}; gambarBiaya(); };
+  const tb = $('#by-tbl');
+  tb.oninput = (e) => { if (e.target.classList.contains('by-inp')) catatBiaya(e.target); };
+  tb.onchange = (e) => { const x = e.target; if (x.classList.contains('by-inp') && x.value.trim() !== '') x.value = nf(pnum(x.value)); };
+  tb.onkeydown = (e) => {
+    const x = e.target; if (!x.classList.contains('by-inp')) return;
+    const arah = e.key === 'Enter' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (!arah) return;
+    e.preventDefault();
+    const n = tb.querySelector(`.by-inp[data-c="${x.dataset.c}"][data-r="${Number(x.dataset.r) + arah}"]`);
+    if (n) { n.focus(); n.select(); }
+  };
+  tb.onpaste = (e) => {
+    const x = e.target; if (!x.classList.contains('by-inp')) return;
+    const teks = (e.clipboardData || window.clipboardData).getData('text');
+    if (!/[\n\t]/.test(teks.trim())) return;                                   // satu angka: tempel biasa
+    e.preventDefault();
+    const baris = teks.replace(/\r/g, '').replace(/\n$/, '').split('\n'), kolom = kol.map((k) => k[0]), c0 = kolom.indexOf(x.dataset.c);
+    let n = 0;
+    baris.forEach((b, i) => b.split('\t').forEach((sel, j) => {
+      const c = kolom[c0 + j]; if (!c) return;
+      const inp = tb.querySelector(`.by-inp[data-c="${c}"][data-r="${Number(x.dataset.r) + i}"]`); if (!inp) return;
+      inp.value = sel.trim() === '' ? '' : nf(pnum(sel)); catatBiaya(inp); n++;
+    }));
+    toast(`${n} sel terisi dari tempelan. Periksa lalu klik Simpan semua.`, 'info');
+  };
+  if (fokus) { const q = $(fokus); if (q) { q.focus(); q.setSelectionRange(99, 99); } }
+}
+
+function catatBiaya(inp) {
+  const t = BIAYA_TAB[S.by.table], tr = inp.closest('tr'), id = tr.dataset.id, c = inp.dataset.c;
+  const r = S.by.data.rows.find((x) => String(x[t.key]) === id); if (!r) return;
+  const v = inp.value.trim() === '' ? '' : pnum(inp.value);
+  const u = S.by.ubah[id] = S.by.ubah[id] || {};
+  if (String(v) === String(r[c] === undefined ? '' : r[c]) || (Number(v) === Number(r[c]) && v !== '')) delete u[c]; else u[c] = v;
+  if (!Object.keys(u).length) delete S.by.ubah[id];
+  tr.classList.toggle('dirty', !!S.by.ubah[id]);
+  inp.classList.toggle('bg-amber-50', !(Number(v) > 0));
+  const n = Object.keys(S.by.ubah).length; $('#by-n').textContent = n; $('#by-bar').classList.toggle('hidden', !n);
+}
+
+async function simpanBiaya() {
+  const t = BIAYA_TAB[S.by.table], ids = Object.keys(S.by.ubah);
+  if (!ids.length) return;
+  const rows = ids.map((id) => Object.assign({ [t.key]: id }, S.by.ubah[id]));
+  const btn = $('#by-save'); btn.disabled = true; btn.innerHTML = '<span class="spinner !w-4 !h-4 !border-white/40 !border-t-white"></span> Menyimpan...';
+  try {
+    const res = await call('master.save', { table: S.by.table, rows }, { sesudah: [['master.table', { table: S.by.table }], ['app.bootstrap', {}]] });
+    S.by.ubah = {};
+    toast(`Tersimpan: ${res.updated} biaya diperbarui.`);
+    const b = Data.c[Data.kunci('app.bootstrap', {})]; if (b) { S.master = b.d.master; buildIndex(); }
+    S.by.data = await call('master.table', { table: S.by.table });
+    gambarBiaya();
+  } catch (e) { fail(e); btn.disabled = false; btn.textContent = '💾 Simpan semua'; }
+}
+
+async function unduhTemplateBiaya() {
+  const t = BIAYA_TAB[S.by.table], mp = S.by.table === 'M_Parameter' ? matriksParameter() : null;
+  const rows = barisBiaya().map((r) => {
+    const o = { [t.key]: r[t.key], Nama: r[t.nama] };
+    t.info.forEach((i) => (o[i] = r[i]));
+    if (mp) o.Matriks = (mp[r[t.key]] || []).join(', ');
+    t.kolom.forEach(([c]) => { const v = nilaiBiaya(r, c); o[c] = Number(v) > 0 ? Number(v) : ''; });
+    return o;
+  });
+  await exportXlsx(rows, 'Template_Biaya_' + t.label.split(' ')[0] + '_' + new Date().toISOString().slice(0, 10), 'Isi Biaya');
+  toast('Isi hanya kolom biaya (angka saja), jangan ubah kolom pertama. Lalu klik "Unggah template terisi".', 'info', 7000);
+}
+
+async function unggahTemplateBiaya(file) {
+  if (!file) return;
+  const t = BIAYA_TAB[S.by.table], kol = kolomBiaya().map((k) => k[0]);
+  try { await muatPustaka('xlsx'); } catch (e) { return fail(e); }
+  const wb = XLSX.read(await file.arrayBuffer());
+  const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  const byId = {}, byNama = {};
+  S.by.data.rows.forEach((r) => { byId[String(r[t.key])] = r; byNama[(String(r[t.nama]) + '|' + String(r.Satuan || r.Satuan_1 || '')).toLowerCase()] = r; });
+  let cocok = 0, ubah = 0; const tak = [];
+  json.forEach((j) => {
+    const r = byId[String(j[t.key] || '').trim()] || byNama[(String(j.Nama || j[t.nama] || '') + '|' + String(j.Satuan || j.Satuan_1 || '')).toLowerCase()];
+    if (!r) { if (j.Nama || j[t.key]) tak.push(j.Nama || j[t.key]); return; }
+    cocok++;
+    kol.forEach((c) => {
+      if (j[c] === undefined || String(j[c]).trim() === '') return;                 // sel kosong = tidak diubah
+      const v = typeof j[c] === 'number' ? j[c] : pnum(j[c]);
+      if (Number(v) === Number(r[c])) return;
+      const id = String(r[t.key]); (S.by.ubah[id] = S.by.ubah[id] || {})[c] = v; ubah++;
+    });
+  });
+  S.by.f.kosong = false; S.by.f.q = '';
+  gambarBiaya();
+  toast(`${cocok} baris cocok, ${ubah} biaya berubah${tak.length ? `, ${tak.length} tidak dikenali (${tak.slice(0, 3).join(', ')}${tak.length > 3 ? ', …' : ''})` : ''}. Periksa yang berwarna kuning lalu klik Simpan semua.`, tak.length ? 'warn' : 'info', 9000);
+}
+
 let _aktif = Date.now();
 ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => (_aktif = Date.now()), { passive: true }));
 (function poll() { setTimeout(() => { if (S.user && document.visibilityState === 'visible') refreshPending(); poll(); }, Date.now() - _aktif > 120000 ? 180000 : 60000); })();
